@@ -54,6 +54,7 @@ async function step(name, fn) {
 const openPages = [];
 const expect = (cond, msg) => { if (!cond) throw new Error(msg); };
 const eq = (a, b, msg) => { if (a !== b) throw new Error(`${msg} expected ${b}, got ${a}`); };
+const until = async (fn, msg, ms = 20000) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 300))) if (await fn()) return; throw new Error(msg); };
 
 try {
   gw = await start();
@@ -567,10 +568,58 @@ try {
     return 'home to batteries, 375 px';
   });
 
-  await step('a phone order is booked, goes out with a rider, and only the customer’s code sells it', async () => {
+  await step('the owner adds a rider in the app, and the rider joins with the WhatsApp link', async () => {
+    await o.goto(`${app}/riders`);
+    await o.getByRole('button', { name: 'Add a rider' }).click();
+    const sheet = o.getByRole('dialog');
+    await sheet.getByLabel('Full name').fill('Tunde Bello');
+    await sheet.getByLabel('Phone').fill('0803 555 0101');
+    await sheet.getByLabel('Email, to sign in with').fill('tunde@e2e.local');
+    await sheet.getByLabel('Plate number (optional)').fill('kja 123 xy');
+    await sheet.getByRole('button', { name: 'Add and get their link' }).click();
+    const wa = decodeURIComponent(await sheet.getByRole('link', { name: /Send on WhatsApp to/ }).getAttribute('href'));
+    const code = wa.match(/\/join\?c=([0-9a-f-]{36})/)?.[1];
+    expect(wa.startsWith('https://wa.me/2348035550101?text=') && code, `the WhatsApp message: ${wa}`);
+    await sheet.getByRole('button', { name: 'Done' }).click();
+    await o.locator('article', { hasText: 'Tunde Bello' }).getByText('Hasn’t joined yet').waitFor({ timeout: 20000 });
+    const [t] = await sql`select s.role, s.phone, s.vehicle, s.plate from staff s where s.name = 'Tunde Bello'`;
+    eq(`${t.role} ${t.phone} ${t.vehicle} ${t.plate}`, 'driver 2348035550101 motorbike KJA 123 XY', 'the new rider:');
+    // The rider opens the link on their phone and chooses a password.
+    const fresh = `e2e-${crypto.randomBytes(9).toString('base64url')}`;
+    const v = await guest({ width: 375, height: 812 });
+    await v.page.goto(`${app}/join?c=${code}`);
+    await v.page.getByRole('heading', { name: 'Welcome, Tunde' }).waitFor({ timeout: 30000 });
+    expect(await noSideScroll(v.page), 'the join page scrolls sideways at 375px');
+    await v.page.getByLabel('New password, at least 8 characters').fill(fresh);
+    await v.page.getByRole('button', { name: 'Set my password and start' }).click();
+    await v.page.waitForURL(`${app}/rider`, { timeout: 30000 });
+    await v.page.getByRole('button', { name: 'Start my day' }).waitFor({ timeout: 30000 });
+    await v.context.close();
+    // The link works once; the password works from the sign-in page.
+    const w = await guest();
+    await w.page.goto(`${app}/join?c=${code}`);
+    await w.page.getByRole('heading', { name: 'This link has run out' }).waitFor({ timeout: 30000 });
+    await w.page.goto(`${app}/login`);
+    await w.page.fill('input[type=email]', 'tunde@e2e.local');
+    await w.page.fill('input[type=password]', fresh);
+    await w.page.click('button[type=submit]');
+    await w.page.waitForURL(`${app}/`, { timeout: 30000 });
+    await w.page.getByRole('link', { name: /My drops/ }).first().waitFor({ timeout: 30000 });
+    await w.context.close();
+    await o.reload();
+    await o.locator('article', { hasText: 'Tunde Bello' }).getByText('Off duty').waitFor({ timeout: 20000 });
+    return 'added in the app, joined from the link, link refused the second time, password signs in';
+  });
+
+  await step('a phone order is booked, picked for a rider, goes out, and only the customer’s code sells it; the customer rates it', async () => {
     const order = await counter('create_order', { p_key: key('ord'), p_location: shop, p_lines: [{ product_id: battery, qty: 1 }], p_phone: '08039990005', p_channel: 'phone' });
     await counter('take_payment', { p_key: key('pay'), p_order: order, p_method: 'pos', p_amount: 7800000 });
     const [{ invoice_no: inv, receipt_token: token }] = await sql`select invoice_no, receipt_token from orders where id = ${order}`;
+    // The rider starts the day on their phone.
+    const r = await session('driver', { width: 375, height: 812 });
+    await r.page.goto(`${app}/rider`);
+    await r.page.getByRole('button', { name: 'Start my day' }).click();
+    await r.page.getByText(/^On duty since/).waitFor({ timeout: 20000 });
     // The counter books it from the orders board and gets a WhatsApp message with the tracking link.
     await p.goto(`${app}/orders`);
     await p.locator('article', { hasText: inv }).getByRole('button', { name: 'Book a delivery' }).click();
@@ -582,13 +631,19 @@ try {
     expect(wa.startsWith('https://wa.me/2348039990005?text=') && wa.includes(`/track?r=${token}`), `the WhatsApp message: ${wa}`);
     await p.getByRole('button', { name: 'Done' }).click();
     await shot(p, 'orders-1-booked');
+    const pick = p.getByLabel(`Rider for ${inv}`);
+    expect((await pick.locator('option', { hasText: 'Emeka' }).innerText()).includes('on duty, free'), 'the pick shows Emeka is on duty and free');
+    await pick.selectOption(people.driver.id);
+    await until(async () => (await sql`select assigned_rider from shipments where order_id = ${order}`)[0].assigned_rider === people.driver.id, 'Emeka was not assigned');
+    await r.page.getByRole('button', { name: 'Look again' }).click();
+    await r.page.locator('article', { hasText: inv }).getByText('Ready: ask the stock room').waitFor({ timeout: 20000 });
     // The stock room packs it and gives it to the rider: held for the customer, not sold.
     await s.goto(`${app}/stock`);
     await s.getByRole('button', { name: 'Pack', exact: true }).click();
     await s.getByRole('button', { name: new RegExp(inv) }).click();
     await s.fill('#ps', 'CB-NEW-1');
     await s.press('#ps', 'Enter');
-    await s.getByRole('radio', { name: 'Emeka' }).click();
+    eq(await s.getByRole('radio', { name: 'Emeka · assigned' }).getAttribute('aria-checked'), 'true', 'Emeka preselected in the stock room:');
     await s.getByRole('button', { name: 'Give to Emeka' }).click();
     await s.getByText(`${inv} is with Emeka`).waitFor({ timeout: 20000 });
     eq((await sql`select status from shipments where order_id = ${order}`)[0].status, 'out', 'the shipment:');
@@ -603,9 +658,10 @@ try {
     expect(await noSideScroll(c.page), 'the tracking page scrolls sideways at 375px');
     await c.page.screenshot({ path: path.join(shots, 'track-phone.png'), fullPage: true });
     // The rider tries a wrong code, then the right one: only then is it a sale.
-    const r = await session('driver', { width: 375, height: 812 });
     await r.page.goto(`${app}/rider`);
     const card = r.page.locator('article', { hasText: inv });
+    await card.getByRole('button', { name: 'Delivered' }).waitFor({ timeout: 20000 });
+    expect(await r.page.getByRole('button', { name: 'End my day' }).isDisabled(), 'the rider can end the day while carrying goods');
     await card.getByRole('button', { name: 'Delivered' }).click();
     await r.page.fill(`#c-${order}`, code === '1111' ? '2222' : '1111');
     await r.page.press(`#c-${order}`, 'Enter');
@@ -620,10 +676,33 @@ try {
     eq((await sql`select status from serial_units where serial = 'CB-NEW-1'`)[0].status, 'sold', 'the unit:');
     await c.page.reload();
     await c.page.getByRole('heading', { name: 'Delivered' }).first().waitFor({ timeout: 30000 });
+    await c.page.getByRole('radio', { name: '2 stars' }).click();
+    await c.page.getByRole('button', { name: 'Came late' }).click();
+    await c.page.getByRole('button', { name: 'Send', exact: true }).click();
+    await c.page.getByText('sorry it went this way').waitFor({ timeout: 20000 });
+    await c.page.getByRole('button', { name: 'Report a problem with the delivery' }).click();
+    await c.page.getByRole('radio', { name: 'Asked for money' }).click();
+    await c.page.getByLabel('Tell us more').fill('He asked for 1,000 naira for fuel.');
+    await c.page.getByRole('button', { name: 'Send to the shop' }).click();
+    await c.page.getByText('The shop will look at it and call you.').waitFor({ timeout: 20000 });
+    expect(await noSideScroll(c.page), 'the tracking page scrolls sideways at 375px after delivery');
+    await c.page.screenshot({ path: path.join(shots, 'track-rated-phone.png'), fullPage: true });
     await c.context.close();
+    const said = await sql`select rating, tags, kind, rider_id, needs_action from delivery_feedback where order_id = ${order} order by id`;
+    eq(said.map((x) => `${x.rating ?? x.kind}:${x.tags.join('+')}:${x.rider_id === people.driver.id}:${x.needs_action}`).join(' '), '2:late:true:true asked_money::true:true', 'what the customer said:');
+    // Both wait on the Riders screen until someone writes what was done.
+    await o.goto(`${app}/riders`);
+    for (let i = 0; i < 2; i++) {
+      const box = o.getByLabel('What was done').first();
+      await box.fill('Called the customer and spoke to Emeka.');
+      await o.getByRole('button', { name: 'Close it' }).first().click();
+      await until(async () => N(await val('select count(*) from delivery_feedback where order_id = $1 and resolved_at is not null', [order])) === i + 1, `complaint ${i + 1} was not closed`);
+    }
+    await o.getByText('Nothing to look at. Every complaint has an answer.').waitFor({ timeout: 20000 });
+    await shot(o, 'riders-1-closed');
     const books = await val('select i_books_check()');
     expect(books.ok, `books: ${books.problems?.join('; ')}`);
-    return 'booked, held while out, one wrong code refused, sold at the door, books agree';
+    return 'rider on duty, picked on the board, preselected in the stock room, sold at the door, rated and reported, both closed, books agree';
   });
 
   await step('a reset link from the email sets a new password, and the new password signs in', async () => {

@@ -308,10 +308,27 @@ body > main {
   gap: 4px 12px;
   margin-left: auto;
 }
+/* The owner has 13 screens: on wide screens they wrap rather than hide past the edge; on phones they scroll, faded at the edge. */
+@media (min-width: 761px) {
+  .staff-nav {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+  }
+  .staff-brand { grid-column: 1; }
+  .staff-links {
+    grid-column: 2;
+    flex-wrap: wrap;
+    overflow: visible;
+    padding-top: 2px;
+  }
+  .staff-tools { grid-column: 3; }
+}
 @media (max-width: 760px) {
   .staff-links {
     order: 3;
     flex-basis: 100%;
+    mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
   }
 }
 

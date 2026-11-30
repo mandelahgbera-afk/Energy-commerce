@@ -40,7 +40,7 @@ export default function Login() {
     if (!email.trim()) { setMessage('Type your email first, then tap Forgot password.'); return; }
     if (!connected()) return;
     await browserDb().auth.resetPasswordForEmail(email.trim());
-    setMessage('If that email has a login, a reset link is on its way.');
+    setMessage('If that email has a login, a reset link is on its way. No email? Ask the owner for a new sign-in link on WhatsApp.');
   };
 
   return (

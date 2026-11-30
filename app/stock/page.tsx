@@ -16,9 +16,9 @@ type Tab = 'receive' | 'pack' | 'count';
 type Hit = { product: string; sku: string; name: string; part_number: string | null };
 type RecvLine = { productId: string; name: string; sku: string; serial: boolean; unit: string; qty: string; serials: string[]; madeOn: string };
 type PackLine = { product_id: string; sku: string; name: string; unit: string; tracking: string; remaining: number | string; oldest: string[] | null };
-type PackDelivery = { scheduled_on: string; time_of_day: string | null; landmark: string | null; tries: number };
+type PackDelivery = { scheduled_on: string; time_of_day: string | null; landmark: string | null; tries: number; assigned_rider: string | null };
 type PackOrder = { order_id: string; invoice_no: string | null; customer: string | null; channel: string; created_on: string; on_credit: boolean; delivery: PackDelivery | null; lines: PackLine[] };
-type Rider = { id: string; name: string };
+type Rider = { id: string; name: string; on_duty: boolean };
 const dayWords = (d: PackDelivery) => `${new Date(`${d.scheduled_on}T12:00:00`).toLocaleDateString('en-NG', { weekday: 'short', day: 'numeric', month: 'short' })}${d.time_of_day ? `, ${d.time_of_day}` : ''}`;
 type CountLine = { product_id: string; sku: string; name: string; unit: string; last_counted_on: string | null };
 
@@ -369,7 +369,7 @@ function Pack({ db, onError, clearError }: Props) {
         ) : null}
         <div style={{ display: 'grid', gap: 10 }}>
           {list?.ready.map((o, i) => (
-            <button key={o.order_id} type="button" onClick={() => { setDone(null); setMsg(null); setPicked({}); setRider(''); setOpen(o); }} className="card press rise pack-row" style={{ display: 'flex', alignItems: 'center', gap: 14, padding: 16, textAlign: 'left', cursor: 'pointer', color: '#10161E', font: 'inherit', animationDelay: `${Math.min(i, 6) * 40}ms` }}>
+            <button key={o.order_id} type="button" onClick={() => { setDone(null); setMsg(null); setPicked({}); setRider(o.delivery?.assigned_rider ?? ''); setOpen(o); }} className="card press rise pack-row" style={{ display: 'flex', alignItems: 'center', gap: 14, padding: 16, textAlign: 'left', cursor: 'pointer', color: '#10161E', font: 'inherit', animationDelay: `${Math.min(i, 6) * 40}ms` }}>
               <span aria-hidden="true" style={{ display: 'grid', placeItems: 'center', width: 42, height: 42, flex: 'none', borderRadius: 12, background: 'linear-gradient(160deg, #EEF3FF, #E3EAFD)' }}>
                 <svg viewBox="0 0 24 24" width="21" height="21" style={{ fill: 'none', stroke: '#1B5CF0', strokeWidth: 1.9, strokeLinecap: 'round', strokeLinejoin: 'round' }}><path d="M3 8l9-5 9 5v8l-9 5-9-5ZM3 8l9 5 9-5M12 13v8" /></svg>
               </span>
@@ -441,12 +441,13 @@ function Pack({ db, onError, clearError }: Props) {
           <div role="radiogroup" aria-label="Which rider takes it" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
             {list?.riders.length ? list.riders.map((r) => (
               <button key={r.id} type="button" role="radio" aria-checked={rider === r.id} onClick={() => setRider(r.id)} className="press"
-                style={{ ...ghost, borderColor: rider === r.id ? '#1B5CF0' : 'rgba(16,24,34,.16)', background: rider === r.id ? '#EEF3FF' : '#FFFFFF', color: rider === r.id ? '#1B5CF0' : '#10161E', fontWeight: rider === r.id ? 600 : 500 }}>{r.name}</button>
-            )) : <p style={{ margin: 0, fontSize: 14, color: '#92400E' }}>No riders yet. The owner adds them as staff with the Driver role.</p>}
+                style={{ ...ghost, borderColor: rider === r.id ? '#1B5CF0' : 'rgba(16,24,34,.16)', background: rider === r.id ? '#EEF3FF' : '#FFFFFF', color: rider === r.id ? '#1B5CF0' : '#10161E', fontWeight: rider === r.id ? 600 : 500 }}>{r.name}{open.delivery?.assigned_rider === r.id ? ' · assigned' : r.on_duty ? '' : ' · off duty'}</button>
+            )) : <p style={{ margin: 0, fontSize: 14, color: '#92400E' }}>No riders yet. The owner adds them on the Riders screen.</p>}
           </div>
+          <p style={{ margin: '8px 0 0', fontSize: 13, color: '#55606C' }}>{open.delivery.assigned_rider ? 'Picked on the orders board. Give it to someone else only if they are not here.' : 'Nobody was picked on the orders board. Choose who takes it.'}</p>
         </div>
       ) : null}
-      {allDone ? <p className="rise" style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '12px 2px 0', fontSize: 15, fontWeight: 550, color: '#0A6E4B' }}><Tick size={18} stroke="#0D9465" />{open.delivery ? 'Packed. Pick the rider, then give it to them' : 'Ready to hand over'}</p> : null}
+      {allDone ? <p className="rise" style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '12px 2px 0', fontSize: 15, fontWeight: 550, color: '#0A6E4B' }}><Tick size={18} stroke="#0D9465" />{open.delivery ? (rider ? 'Packed. Give it to the rider' : 'Packed. Pick the rider, then give it to them') : 'Ready to hand over'}</p> : null}
       {(() => {
         const ready = allDone && !busy && (!open.delivery || rider !== '');
         const label = busy ? 'Recording…' : !allDone ? 'Pick every line first' : open.delivery ? (rider ? `Give to ${list?.riders.find((r) => r.id === rider)?.name ?? 'the rider'}` : 'Pick the rider') : 'Hand over';

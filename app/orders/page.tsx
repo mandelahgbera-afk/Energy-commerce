@@ -14,14 +14,17 @@ import { Segmented } from '@/components/kit/segmented';
 import { Spinner, Tick } from '@/components/kit/feel';
 import { StaffNav } from '@/components/staff-nav';
 import type { MapPoint } from '@/components/shop-map';
+import { Sheet } from '@/components/add-person';
+import { complaintWords } from '@/components/stars';
 
 const ShopMap = dynamic(() => import('@/components/shop-map'), { ssr: false, loading: () => <div className="shop-map" style={{ height: 300 }} /> });
 
 type Delivery = { status: 'booked' | 'out' | 'delivered'; address: string; landmark: string | null; lat: number | null; lng: number | null; contact_name: string | null; contact_phone: string;
-  scheduled_on: string; time_of_day: string | null; tries: number; rider: string | null; rider_lat: number | null; rider_lng: number | null; rider_seen_at: string | null; last_failed: string | null; override: string | null };
+  scheduled_on: string; time_of_day: string | null; tries: number; rider: string | null; rider_lat: number | null; rider_lng: number | null; rider_seen_at: string | null; last_failed: string | null; override: string | null; assigned: { id: string; name: string } | null };
 type Row = { order_id: string; invoice_no: string | null; created_at: string; channel: string; token: string; customer: { id: string; name: string | null; phone: string } | null;
   total: number | string; paid: number | string; waiting: number | string; on_credit: boolean; stage: Stage; items: string | null; delivery: Delivery | null };
-type Board = { orders: Row[]; riders: { id: string; name: string }[] };
+type RiderLoad = { id: string; name: string; on_duty: boolean; out: number; collect: number; seen_at: string | null };
+type Board = { orders: Row[]; riders: RiderLoad[] };
 
 const ghost = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7, minHeight: 44, padding: '0 14px', border: '1px solid rgba(16,24,34,.14)', borderRadius: 12, background: '#FFFFFF', color: '#10161E', font: '500 14px var(--sans)', cursor: 'pointer', textDecoration: 'none' } as const;
 const solid = (on: boolean) => ({ ...ghost, border: 0, background: on ? '#1B5CF0' : '#C9D2DC', color: '#FFFFFF', font: '600 14px var(--sans)', cursor: on ? 'pointer' : 'default' }) as const;
@@ -43,6 +46,7 @@ export default function Orders() {
   const [filter, setFilter] = useState(0);
   const [mapOpen, setMapOpen] = useState(false);
   const [booking, setBooking] = useState<Row | null>(null);
+  const [complaint, setComplaint] = useState<Row | null>(null);
   const [customer, setCustomer] = useState<string | null>(null);
   const [shopName, setShopName] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
@@ -102,6 +106,7 @@ export default function Orders() {
   }
 
   const open = (board?.orders ?? []).filter(filters[0].has).length;
+  const canAssign = ['owner', 'counter', 'dispatcher'].includes(me.role ?? '');
   return (
     <main style={{ minHeight: '100vh', boxSizing: 'border-box', padding: '12px clamp(10px, 2vw, 28px) 48px' }}>
       <StaffNav label="Staff" wide={1000}>
@@ -116,6 +121,7 @@ export default function Orders() {
               <div>
                 <h1 id="o1" aria-live="polite" style={{ margin: '0 2px', fontSize: 'clamp(26px, 3vw, 34px)', lineHeight: 1.1, fontWeight: 600, letterSpacing: '-.03em' }}>{board === null ? 'Getting the orders…' : open === 0 ? 'No open orders' : `${open} open ${open === 1 ? 'order' : 'orders'}`}</h1>
                 <p style={{ margin: '6px 2px 0', fontSize: 15, color: '#434E5A' }}>Each stage comes from the money and the goods, so it is always the truth.</p>
+                <p style={{ margin: '4px 2px 0', fontSize: 13.5, color: '#55606C' }}>A delivery goes: book it here → pick the rider here → the stock room hands it over → the rider delivers with the customer’s code. {['owner', 'dispatcher'].includes(me.role ?? '') ? <Link href="/riders" style={{ color: '#1B5CF0', fontWeight: 550 }}>Riders</Link> : null}{['owner', 'dispatcher'].includes(me.role ?? '') ? ' · ' : ''}<Link href="/help#deliveries" style={{ color: '#1B5CF0', fontWeight: 550 }}>Guide</Link></p>
               </div>
               {points.length ? <button type="button" onClick={() => setMapOpen((m) => !m)} aria-expanded={mapOpen} className="press" style={ghost}>{mapOpen ? 'Hide the map' : `Show on the map (${points.length})`}</button> : null}
             </div>
@@ -162,12 +168,16 @@ export default function Orders() {
                         <div style={{ color: '#434E5A' }}>{d.address}{d.landmark ? `. Landmark: ${d.landmark}` : ''}{d.lat === null ? ' · no pin yet' : ''}</div>
                         {d.last_failed && r.stage !== 'delivered' ? <div style={{ color: '#92400E' }}>Last try: {d.last_failed}</div> : null}
                         {d.override ? <div style={{ color: '#92400E' }}>{d.override}</div> : null}
+                        {d.status === 'booked' && canBook ? (canAssign
+                          ? <RiderPick db={db} row={r} riders={board?.riders ?? []} onDone={() => void load()} onError={crmError} />
+                          : <div style={{ marginTop: 4, color: '#434E5A' }}>{d.assigned ? `Rider: ${d.assigned.name}` : 'No rider picked yet'}</div>) : null}
                       </div>
                     ) : null}
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 14, justifyContent: 'flex-end' }}>
                       {canBook ? <button type="button" onClick={() => setBooking(r)} className="press" style={d ? ghost : solid(true)}>{d ? 'Change the delivery' : 'Book a delivery'}</button> : null}
                       {phone ? <a href={waLink(phone, trackMessage({ name: d?.contact_name ?? r.customer?.name, invoice: r.invoice_no, token: r.token, day: d?.status === 'booked' ? d.scheduled_on : null, time: d?.time_of_day ? timeWords[d.time_of_day] : null, out: d?.status === 'out', shop: shopName }))} target="_blank" rel="noopener noreferrer" className="press" style={ghost}>Send the link</a> : null}
                       <button type="button" onClick={() => void copy(r)} className="press" style={ghost}>{copied === r.order_id ? 'Copied' : 'Copy link'}</button>
+                      {canAssign && d && (d.status !== 'booked' || d.tries > 0) ? <button type="button" onClick={() => setComplaint(r)} className="press" style={{ ...ghost, color: '#92400E' }}>Log a complaint</button> : null}
                     </div>
                   </article>
                 );
@@ -177,7 +187,75 @@ export default function Orders() {
         )}
       </div>
       {booking ? <BookSheet db={db} row={booking} shopName={shopName} onClose={() => setBooking(null)} onSaved={() => void load()} /> : null}
+      {complaint ? <ComplaintSheet db={db} row={complaint} onClose={() => setComplaint(null)} /> : null}
     </main>
+  );
+}
+
+const loadWords = (r: RiderLoad) => [Number(r.out) ? `out with ${r.out}` : r.on_duty ? 'on duty, free' : 'off duty', Number(r.collect) ? `${r.collect} to collect` : null].filter(Boolean).join(', ');
+
+// Who takes a booked drop. The rider sees it at once under "To collect"; the stock room hands it to them.
+function RiderPick({ db, row, riders, onDone, onError }: { db: ReturnType<typeof browserDb>; row: Row; riders: RiderLoad[]; onDone: () => void; onError: (m: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const picked = row.delivery?.assigned?.id ?? '';
+  const pick = async (id: string) => {
+    setBusy(true);
+    const { error } = await db.rpc('assign_rider', { p_order: row.order_id, p_rider: id || null });
+    setBusy(false);
+    if (error) onError(error.message); else onDone();
+  };
+  if (!riders.length) return <div style={{ marginTop: 6, color: '#92400E' }}>No riders yet. The owner adds them on the Riders screen.</div>;
+  return (
+    <label style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 8, fontWeight: 600, color: '#2A3441' }}>
+      Rider
+      <select value={picked} disabled={busy} onChange={(e) => void pick(e.target.value)} aria-label={`Rider for ${row.invoice_no ?? 'this order'}`}
+        style={{ flex: '1 1 220px', minHeight: 42, padding: '0 10px', border: `1px solid ${picked ? 'rgba(27,92,240,.4)' : 'rgba(16,24,34,.16)'}`, borderRadius: 11, background: picked ? '#F5F8FF' : '#FFFFFF', color: '#10161E', font: '500 14px var(--sans)' }}>
+        <option value="">Not picked yet</option>
+        {picked && !riders.some((x) => x.id === picked) ? <option value={picked}>{row.delivery?.assigned?.name}</option> : null}
+        {riders.map((x) => <option key={x.id} value={x.id}>{x.name}: {loadWords(x)}</option>)}
+      </select>
+      {busy ? <Spinner size={16} stroke="#1B5CF0" /> : null}
+    </label>
+  );
+}
+
+// A complaint that came by phone or at the counter, written down against the rider who had the order.
+function ComplaintSheet({ db, row, onClose }: { db: ReturnType<typeof browserDb>; row: Row; onClose: () => void }) {
+  const [kind, setKind] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const key = useRef<string | null>(null);
+  const ok = kind !== '' && note.trim().length >= 5;
+  const save = async () => {
+    if (busy || !ok) return;
+    setBusy(true);
+    setProblem(null);
+    key.current ??= crypto.randomUUID();
+    const { error } = await db.rpc('log_rider_complaint', { p_key: key.current, p_order: row.order_id, p_kind: kind, p_note: note.trim() });
+    setBusy(false);
+    if (error) { setProblem(errorOf(error.message)); return; }
+    setDone(true);
+  };
+  return (
+    <Sheet title={done ? 'Complaint written down' : `Complaint about ${row.invoice_no ?? 'this delivery'}`} onClose={onClose}>
+      {done ? (
+        <div className="rise" style={{ marginTop: 16 }}>
+          <p style={{ margin: 0, fontSize: 14.5, lineHeight: 1.5, color: '#434E5A' }}>It is on the Riders screen, against the rider, until the owner or a dispatcher writes what was done.</p>
+          <button type="button" onClick={onClose} className="press" style={{ ...ghost, marginTop: 14 }}>Done</button>
+        </div>
+      ) : (
+        <form onSubmit={(e) => { e.preventDefault(); void save(); }} style={{ display: 'grid', gap: 12, marginTop: 16 }}>
+          <div role="radiogroup" aria-label="What happened" className="chip-row">
+            {['late', 'rude', 'asked_money', 'damaged', 'no_call', 'never_came', 'other'].map((k) => <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => setKind(k)} className="press chip">{complaintWords[k]}</button>)}
+          </div>
+          <label style={label}>What the customer said<textarea value={note} onChange={(e) => setNote(e.target.value.slice(0, 500))} rows={3} placeholder="Called at 3pm: the rider asked for ₦1,000 for fuel before handing over." style={{ ...input, resize: 'vertical' }} /></label>
+          {problem ? <p role="alert" style={{ margin: 0, padding: '10px 14px', borderRadius: 12, background: '#FDF3E7', color: '#92400E', fontSize: 14.5 }}>{problem}</p> : null}
+          <button type="submit" disabled={busy || !ok} className="press" style={{ ...solid(!busy && ok), minHeight: 50 }}>{busy ? <Spinner size={18} /> : 'Write it down'}</button>
+        </form>
+      )}
+    </Sheet>
   );
 }
 
@@ -222,7 +300,7 @@ function BookSheet({ db, row, shopName, onClose, onSaved }: { db: ReturnType<typ
         {saved ? (
           <div className="rise" style={{ marginTop: 16 }}>
             <p style={{ display: 'flex', alignItems: 'center', gap: 10, margin: 0, fontSize: 15.5, fontWeight: 550 }}><span style={{ display: 'grid', placeItems: 'center', width: 28, height: 28, flex: 'none', borderRadius: 14, background: '#0D9465' }}><Tick size={16} /></span>Booked for {dayWords(on, ['', 'morning', 'afternoon', 'evening'][time] || null)}.</p>
-            <p style={{ margin: '10px 0 0', fontSize: 14.5, color: '#434E5A', lineHeight: 1.5 }}>Send the customer their link. It shows the day, the code for the rider and a button to drop their pin. The stock room sees it on the pack list once the money is in.</p>
+            <p style={{ margin: '10px 0 0', fontSize: 14.5, color: '#434E5A', lineHeight: 1.5 }}>Send the customer their link. It shows the day, the code for the rider and a button to drop their pin. Next, pick the rider on the order&apos;s card; the stock room hands it to them once the money is in.</p>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 14 }}>
               {phone234.length === 13 ? <a href={waLink(phone234, trackMessage({ name: contact, invoice: row.invoice_no, token: row.token, day: on, time: timeWords[['', 'morning', 'afternoon', 'evening'][time]] ?? null, shop: shopName }))} target="_blank" rel="noopener noreferrer" className="press" style={solid(true)}>Send on WhatsApp</a> : null}
               <button type="button" onClick={onClose} className="press" style={ghost}>Done</button>

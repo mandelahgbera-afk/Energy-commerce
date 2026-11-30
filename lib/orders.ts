@@ -28,6 +28,21 @@ export const trackMessage = (o: { name?: string | null; invoice?: string | null;
     + ` Follow your order here${o.out || o.day ? '. Drop your pin so the rider finds you, and give the rider the 4-digit code on the page when they arrive' : ''}: ${trackUrl(o.token)}`;
 };
 
+// A new person's one-time link to choose their password (staff_links). Sent by WhatsApp, never by email.
+export const joinUrl = (code: string) => `${window.location.origin}/join?c=${code}`;
+export const joinMessage = (name: string, shop: string | null, code: string) =>
+  `Hello ${name.trim().split(' ')[0]}, this is ${shop || 'the shop'}. Open this link to choose your password and sign in: ${joinUrl(code)} It works once and runs out in 3 days.`;
+export const vehicleWords: Record<string, string> = { motorbike: 'Motorbike', tricycle: 'Tricycle (keke)', car: 'Car', van: 'Van', bicycle: 'Bicycle' };
+export const roleWords: Record<string, string> = { owner: 'Owner', counter: 'Counter', storekeeper: 'Storekeeper', dispatcher: 'Dispatcher', driver: 'Rider', accountant: 'Accountant' };
+
+// Straight-line distance in km. Roads make it longer; it only puts the nearest drop first.
+export const kmBetween = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => {
+  const r = Math.PI / 180;
+  const h = Math.sin(((b.lat - a.lat) * r) / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(((b.lng - a.lng) * r) / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
+};
+export const kmWords = (km: number) => (km < 1 ? `${Math.max(50, Math.round(km * 20) * 50)} m` : `${km < 10 ? km.toFixed(1) : Math.round(km)} km`);
+
 export const errorOf = (message: string) => {
   const [n, ...rest] = message.split(':');
   const detail = rest.join(':').trim();

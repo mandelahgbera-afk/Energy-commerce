@@ -76,10 +76,13 @@ After these, stop. Everything left needs the owner and a real shop.
 - An hour with an accountant: VAT per product, deposits, cost method.
 - Yes for Vercel Pro ($20 a month) and a domain, when it's time.
 - Settings to confirm with the shop: hold times, discount limits, the ₦50,000 drawer limit, whether storekeepers should see shelf numbers.
+- Yes to apply `20261129000000_riders.sql` to staging (riders, sign-in links, ratings and complaints).
 
 ## Log
 
 Newest first. One or two lines per item: what now works, the test result, anything left open.
+
+- 30 Nov 2026 (Claude): riders and the guide (owner's ask; design and sources in `docs/plans/2026-11-29-riders-and-guide.md`). The owner adds anyone in the app (Settings › Add a person, or Riders › Add a rider) and sends a one-time sign-in link on WhatsApp; the person chooses a password at /join (no email, no Supabase setting changed). A rider is picked per order on /orders, preselected in the stock room, and kept after a failed try; riders start and end their day on /rider with their own map, "To collect", nearest drop first. /riders for the owner and dispatcher: live map, figures per rider, ratings and complaints that stay open until someone writes what was done. Customers rate or report on /track; staff log phone complaints on /orders. The guide at /help is a home tile for every job, with a who-sees-what table drawn from `lib/screens.ts`. The staff bar wraps on wide screens (13 screens for the owner). Migration `20261129000000_riders.sql`, not on staging yet. Rules 151/151 on PGlite and real Postgres, races 20/20, unit 36/36, e2e 31/31 (run with `POWER_PORT_SHIFT=-6700`), tsc and build clean, screens checked by hand on a local demo shop.
 
 - 26 Nov 2026 (Claude): two fixes found while recording the 2-minute walk-through. The health record's "sold" and "warranty to" dates now carry the year (a 12-month warranty read "warranty to 14 Aug" next to "sold 14 Aug"), via `dayText(iso, true)`; and the health chart keeps its line in a band between the top value and the dates, so a steady battery's flat line no longer runs through the labels. Unit 36/36, e2e 30/30, tsc clean.
 

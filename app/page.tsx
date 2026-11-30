@@ -22,6 +22,8 @@ const icon: Record<string, string> = {
   '/labels': 'M3 5h18v14H3ZM6 9v6M8.5 9v6M10.5 9v6M13.5 9v6M15.5 9v6M18 9v6',
   '/import': 'M4 3h10l6 6v12H4ZM14 3v6h6M8 13h8M8 17h8M8 9h3',
   '/settings':'M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4',
+  '/riders': 'M12 21s-6.5-5.6-6.5-10.5a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21ZM12 7.8a2.7 2.7 0 1 0 0 5.4 2.7 2.7 0 0 0 0-5.4',
+  '/help': 'M3 5.5C5.6 4 9 4 12 6c3-2 6.4-2 9-.5V19c-2.6-1.5-6-1.5-9 .5-3-2-6.4-2-9-.5ZM12 6v13.5',
 };
 const roleName: Record<string, string> = { owner: 'Owner', counter: 'Counter', accountant: 'Accountant', storekeeper: 'Storekeeper', dispatcher: 'Dispatcher', driver: 'Rider' };
 const greet = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
@@ -109,9 +111,6 @@ function Home() {
           <Tile href="/?public" label="Public home" about="The front page customers land on, with the shop in it." i={mine.length} />
           <Tile href="/shop" label="Public shop" about="What customers see, with today's prices." i={mine.length + 1} />
         </div>
-        <p style={{ margin: '28px 4px 0', fontSize: 13.5, color: '#55606C' }}>
-          <Link href="/help" style={{ color: '#434E5A' }}>Help</Link>
-        </p>
       </div>
       <style>{`
         .home-tile { transition: transform .24s cubic-bezier(.2,.7,.2,1), box-shadow .24s, border-color .24s; }

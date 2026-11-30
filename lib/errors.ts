@@ -142,6 +142,17 @@ export const errorWords: Record<string, string> = {
   note_required: 'Write a few words first.',
   order_on_delivery: 'These goods are out with a rider. The rider confirms or returns them first.',
   serial_on_delivery: 'Unit {detail} is out with a rider for another order. Pick another unit.',
+  phone_required: 'A rider needs a phone number, so the shop and customers can call them.',
+  already_staff: 'That email already belongs to someone on the team. Change their role in Settings instead.',
+  no_such_staff: 'That person is not on the team, or their sign-in is turned off.',
+  link_expired: 'This sign-in link has been used or has run out. Ask the owner to send a new one.',
+  bad_password: 'Use at least 8 characters for the password.',
+  goods_still_out: 'You still have goods out. Deliver them, or mark them as not delivered, before ending your day.',
+  not_delivered_yet: 'You can rate the delivery once it has arrived.',
+  already_rated: 'Thank you, this delivery is already rated.',
+  feedback_closed: 'This delivery was too long ago to rate or report here. Call the shop instead.',
+  no_such_feedback: 'That complaint could not be found. Refresh the list.',
+  already_resolved: 'Someone already closed this. Refresh to see what they wrote.',
 };
 
 /** The one place a database error becomes words. Never pass a raw Postgres error onward. */

@@ -10,13 +10,14 @@ import { friendly } from '@/lib/errors';
 import { koboToNaira, nairaToKobo } from '@/lib/money';
 import { Spinner, Tick } from '@/components/kit/feel';
 import { StaffNav } from '@/components/staff-nav';
+import { AddPerson, LinkReady, Sheet, type NewLink } from '@/components/add-person';
 
 type Settings = { hold_unpaid_hours: number; hold_deposit_days: number; till_paid_out_limit_kobo: number | string; battery_life_months: number;
   shop_name: string | null; shop_phone: string | null; shop_address: string | null; shop_hours: string | null };
-type Person = { id: string; name: string; role: string; discount_limit_pct: number | string; active: boolean };
+type Person = { id: string; name: string; role: string; discount_limit_pct: number | string; active: boolean; phone: string | null };
 type Form = { name: string; phone: string; address: string; hours: string; holdHours: string; holdDays: string; paidOut: string; battery: string };
 
-const roles = [['counter', 'Counter'], ['storekeeper', 'Storekeeper'], ['dispatcher', 'Dispatcher'], ['driver', 'Driver'], ['accountant', 'Accountant']] as const;
+const roles = [['counter', 'Counter'], ['storekeeper', 'Storekeeper'], ['dispatcher', 'Dispatcher'], ['driver', 'Rider'], ['accountant', 'Accountant']] as const;
 const field = { width: '100%', height: 46, boxSizing: 'border-box', padding: '0 12px', border: '1px solid rgba(16,24,34,.14)', borderRadius: 12, background: '#FFFFFF', color: '#10161E', font: '450 15px var(--sans)' } as const;
 const label = { display: 'block', marginBottom: 5, fontSize: 13, fontWeight: 550, color: '#434E5A' } as const;
 const errorOf = (message: string) => { const [n, ...rest] = message.split(':'); return friendly(n, rest.join(':').trim()); };
@@ -61,11 +62,13 @@ export default function SettingsPage() {
   const [edits, setEdits] = useState<Record<string, { role: string; limit: string; active: boolean }>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [link, setLink] = useState<{ p: Person; link: NewLink } | null>(null);
 
   const load = useCallback(async () => {
     const [s, t] = await Promise.all([
       db.from('shop_settings').select('*').maybeSingle(),
-      db.from('staff').select('id, name, role, discount_limit_pct, active').order('name'),
+      db.from('staff').select('id, name, role, discount_limit_pct, active, phone').order('name'),
     ]);
     if (s.data) { const f = toForm(s.data as Settings); setSaved(f); setForm(f); }
     setTeam((t.data ?? []) as Person[]);
@@ -110,6 +113,15 @@ export default function SettingsPage() {
     if (error) { setNote({ ok: false, text: errorOf(error.message) }); return; }
     setNote({ ok: true, text: `${p.name} is updated.` });
     await load();
+  };
+
+  const newLink = async (p: Person) => {
+    if (busy) return;
+    setBusy(`link-${p.id}`);
+    const { data, error } = await db.rpc('new_sign_in_link', { p_staff: p.id });
+    setBusy(null);
+    if (error) { setNote({ ok: false, text: errorOf(error.message) }); return; }
+    setLink({ p, link: data as NewLink });
   };
 
   if (me === undefined) return <main style={{ minHeight: '100vh' }} aria-busy="true" />;
@@ -176,12 +188,16 @@ export default function SettingsPage() {
                       <input type="checkbox" checked={e.active} onChange={(ev) => setEdits((x) => ({ ...x, [p.id]: { ...e, active: ev.target.checked } }))} style={{ width: 18, height: 18, accentColor: '#1B5CF0' }} />Can sign in
                     </label>
                     <button type="button" disabled={!changed || busy !== null} onClick={() => void saveMember(p)} className="press" style={{ minHeight: 42, padding: '0 14px', border: 0, borderRadius: 11, background: changed ? '#10161E' : '#E6EAEE', color: changed ? '#FFFFFF' : '#8E99A4', font: '500 14px var(--sans)', cursor: changed ? 'pointer' : 'default' }}>{busy === p.id ? 'Saving…' : 'Save'}</button>
+                    {p.active ? <button type="button" disabled={busy !== null} onClick={() => void newLink(p)} className="press" style={{ minHeight: 42, padding: '0 12px', border: '1px solid rgba(16,24,34,.12)', borderRadius: 11, background: '#FFFFFF', color: '#10161E', font: '500 13.5px var(--sans)', cursor: 'pointer' }}>{busy === `link-${p.id}` ? 'Making…' : 'New sign-in link'}</button> : null}
                   </>
                 )}
               </div>
             );
           })}
-          <p style={{ margin: '12px 0 0', fontSize: 13, color: '#55606C' }}>Adding a new person&apos;s login is done with the developer for now.</p>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 14px', marginTop: 14, paddingTop: 14, borderTop: '1px solid rgba(16,24,34,.06)' }}>
+            <button type="button" onClick={() => setAdding(true)} className="press" style={{ minHeight: 46, padding: '0 18px', border: 0, borderRadius: 13, background: '#1B5CF0', color: '#FFFFFF', font: '600 15px var(--sans)', cursor: 'pointer' }}>Add a person</button>
+            <span style={{ flex: '1 1 260px', fontSize: 13.5, lineHeight: 1.45, color: '#55606C' }}>You get a one-time link to send them on WhatsApp; they choose their own password. Forgotten passwords: make a new link. Riders are also on the Riders screen.</span>
+          </div>
         </Section>
       </div>
 
@@ -194,6 +210,8 @@ export default function SettingsPage() {
           </span>
         </div>
       ) : null}
+      {adding ? <AddPerson db={db} shopName={form?.name || null} onClose={() => setAdding(false)} onAdded={() => void load()} /> : null}
+      {link ? <Sheet title={`New link for ${link.p.name.split(' ')[0]}`} onClose={() => setLink(null)}><LinkReady name={link.p.name} phone={link.p.phone} link={link.link} shopName={form?.name || null} onDone={() => setLink(null)} /></Sheet> : null}
       <style>{'.fld { transition: border-color .18s, box-shadow .18s } .fld:focus { border-color: #1B5CF0 !important; box-shadow: 0 0 0 4px rgba(27,92,240,.12); outline: none }'}</style>
     </main>
   );

@@ -1127,14 +1127,14 @@ await test('no login can write to any table directly, whatever its role', async 
 await test('only the functions on this list can be run from outside', async () => {
   const runnable = async (role) => (await q(`select p.proname n from pg_proc p join pg_namespace s on s.oid = p.pronamespace
     where s.nspname = 'public' and has_function_privilege($1, p.oid, 'execute') order by 1`, [role])).map((r) => r.n);
-  eq((await runnable('anon')).join(), 'availability,catalogue,check_serial,has_staff_role,is_staff,receipt_by_token,receipt_equipment,request_quote,set_drop_pin,shop_details,shop_today,track_order');
+  eq((await runnable('anon')).join(), 'availability,catalogue,check_serial,claim_join,has_staff_role,is_staff,join_preview,rate_delivery,receipt_by_token,receipt_equipment,report_delivery_problem,request_quote,set_drop_pin,shop_details,shop_today,track_order');
   eq((await runnable('service_role')).join(), 'expire_holds,i_books_check,shop_today');
   eq((await runnable('authenticated')).join(), [
-    'accept_quote', 'add_bank_line', 'add_customer_note', 'add_follow_up', 'add_reading', 'approve_safe_count', 'approve_stock_count', 'availability', 'bank_matches', 'book_delivery', 'books_check', 'books_month', 'cancel_order', 'cancel_quote', 'cash_position', 'catalogue', 'check_serial', 'close_follow_up', 'close_month', 'close_quote_request', 'close_till', 'confirm_drop', 'confirm_payment', 'count_list',
-    'counter_sale', 'create_order', 'create_quote', 'crm_customer', 'crm_customers', 'customer_balance', 'customer_equipment', 'debtors', 'decide_approval', 'deliver_order', 'dispatch_order', 'fail_drop', 'has_staff_role', 'import_products', 'is_staff', 'link_barcode', 'month_close_checks', 'month_report', 'move_money',
-    'my_drops', 'my_equipment', 'my_till', 'oldest_serials', 'open_quote_requests', 'open_till', 'orders_board', 'owner_exceptions', 'owner_money_in', 'owner_money_out', 'owner_today', 'pack_list', 'pay_supplier', 'post_opening_balance', 'post_opening_debt', 'preview_sale', 'quote_from_request', 'reading_is_live', 'receipt_by_token', 'receipt_equipment', 'receive_goods',
-    'record_expense', 'refund_order', 'reject_payment', 'reject_safe_count', 'reject_stock_count', 'request_quote', 'reserve_order', 'return_goods', 'reverse_payment', 'reverse_txn', 'revise_quote', 'save_customer', 'save_location', 'save_part_details', 'save_product',
-    'save_settings', 'save_staff', 'save_supplier', 'search_parts', 'set_customer_terms', 'set_drop_pin', 'set_last_cost', 'share_position', 'shop_details', 'shop_today', 'submit_safe_count', 'submit_stock_count', 'take_payment', 'till_paid_out', 'track_order', 'transfer_stock', 'unlink_barcode', 'void_opening_debt', 'void_reading',
+    'accept_quote', 'add_bank_line', 'add_customer_note', 'add_follow_up', 'add_reading', 'add_staff', 'approve_safe_count', 'approve_stock_count', 'assign_rider', 'availability', 'bank_matches', 'book_delivery', 'books_check', 'books_month', 'cancel_order', 'cancel_quote', 'cash_position', 'catalogue', 'check_serial', 'claim_join', 'close_follow_up', 'close_month', 'close_quote_request', 'close_till', 'confirm_drop', 'confirm_payment', 'count_list',
+    'counter_sale', 'create_order', 'create_quote', 'crm_customer', 'crm_customers', 'customer_balance', 'customer_equipment', 'debtors', 'decide_approval', 'deliver_order', 'dispatch_order', 'fail_drop', 'has_staff_role', 'import_products', 'is_staff', 'join_preview', 'link_barcode', 'log_rider_complaint', 'month_close_checks', 'month_report', 'move_money',
+    'my_drops', 'my_equipment', 'my_till', 'new_sign_in_link', 'oldest_serials', 'open_quote_requests', 'open_till', 'orders_board', 'owner_exceptions', 'owner_money_in', 'owner_money_out', 'owner_today', 'pack_list', 'pay_supplier', 'post_opening_balance', 'post_opening_debt', 'preview_sale', 'quote_from_request', 'rate_delivery', 'reading_is_live', 'receipt_by_token', 'receipt_equipment', 'receive_goods',
+    'record_expense', 'refund_order', 'reject_payment', 'reject_safe_count', 'reject_stock_count', 'report_delivery_problem', 'request_quote', 'reserve_order', 'resolve_feedback', 'return_goods', 'reverse_payment', 'reverse_txn', 'revise_quote', 'rider_day', 'riders_board', 'save_customer', 'save_location', 'save_part_details', 'save_product',
+    'save_settings', 'save_staff', 'save_staff_details', 'save_supplier', 'search_parts', 'set_customer_terms', 'set_drop_pin', 'set_last_cost', 'set_on_duty', 'share_position', 'shop_details', 'shop_today', 'submit_safe_count', 'submit_stock_count', 'take_payment', 'till_paid_out', 'track_order', 'transfer_stock', 'unlink_barcode', 'void_opening_debt', 'void_reading',
   ].join());
 });
 
@@ -1230,6 +1230,15 @@ await test('each role is refused what is not its job', async () => {
     ['add_follow_up', { p_key: 'x', p_customer: dummy, p_what: 'x', p_due_on: '2026-01-01' }, everyoneBut(COUNTER, COUNTER2, DISPATCH, ACCOUNT)],
     ['close_follow_up', { p_follow_up: dummy }, everyoneBut(COUNTER, COUNTER2, DISPATCH, ACCOUNT)],
     ['link_barcode', { p_product: dummy, p_code: '6923450012345' }, everyoneBut(COUNTER, COUNTER2, STORE)],
+    ['add_staff', { p_name: 'x', p_role: 'driver', p_email: 'x@y.z' }, everyoneBut()],
+    ['save_staff_details', { p_staff: dummy, p_phone: null }, everyoneBut()],
+    ['new_sign_in_link', { p_staff: dummy }, everyoneBut()],
+    ['assign_rider', { p_order: dummy, p_rider: null }, everyoneBut(COUNTER, COUNTER2, STORE, DISPATCH)],
+    ['set_on_duty', { p_on: true }, everyoneBut(DRIVER)],
+    ['rider_day', {}, everyoneBut(DRIVER)],
+    ['riders_board', {}, everyoneBut(DISPATCH)],
+    ['log_rider_complaint', { p_key: 'x', p_order: dummy, p_kind: 'late', p_note: 'x' }, everyoneBut(COUNTER, COUNTER2, DISPATCH)],
+    ['resolve_feedback', { p_id: 1, p_note: 'x' }, everyoneBut(DISPATCH)],
     ['unlink_barcode', { p_code: '6923450012345' }, everyoneBut()],
   ];
   for (const [fn, args, forbidden] of rules) {
@@ -2533,6 +2542,140 @@ await test('the customer drops a pin from the link, and the rider shares only th
   await rpc(DRIVER, 'confirm_drop', { p_key: k('drop'), p_order: o, p_code: live.code });
   eq((await track(o)).delivery.rider_lat, null, 'the rider’s point is wiped when the drop closes:');
   await fails(rpc('anon', 'set_drop_pin', { p_token: token, p_lat: 6.6, p_lng: 3.35 }), 'no_delivery_booked');
+});
+
+// ---- Riders added in the app, assigning, the riders board and the customer's say (2026-11-29) ----
+
+const deliveredOrder = async (phone) => {
+  const c = await product({ qty: 1 });
+  const o = await paidOrder(c, phone);
+  await book(o);
+  await toRider(o);
+  await rpc(DRIVER, 'confirm_drop', { p_key: k('drop'), p_order: o, p_code: (await track(o)).delivery.code });
+  return o;
+};
+
+await test('a rider is assigned before hand-over, sees what to collect, and keeps it after a failed try', async () => {
+  const c = await product({ qty: 2 });
+  const o = await paidOrder(c, '08030000220');
+  await fails(rpc(COUNTER, 'assign_rider', { p_order: o, p_rider: DRIVER }), 'no_delivery_booked');
+  await book(o);
+  await fails(rpc(COUNTER, 'assign_rider', { p_order: o, p_rider: COUNTER }), 'not_a_rider');
+  await rpc(COUNTER, 'assign_rider', { p_order: o, p_rider: DRIVER });
+  const board = await rpc(DISPATCH, 'orders_board', {});
+  eq(board.orders.find((r) => r.order_id === o).delivery.assigned.name, 'Emeka', 'the board shows who is taking it:');
+  expect(N(board.riders.find((r) => r.id === DRIVER).collect) >= 1, 'and the rider’s load counts it');
+  eq((await rpc(STORE, 'pack_list', {})).ready.find((r) => r.order_id === o).delivery.assigned_rider, DRIVER, 'the stock room knows who is coming:');
+  const unpaid = await order(c, { phone: '08030000221' });
+  await book(unpaid);
+  await rpc(DISPATCH, 'assign_rider', { p_order: unpaid, p_rider: DRIVER });
+  const day1 = await rpc(DRIVER, 'rider_day', {});
+  eq(day1.collect.find((d) => d.order_id === o).ready, true, 'paid is ready to collect:');
+  eq(day1.collect.find((d) => d.order_id === unpaid).ready, false, 'unpaid is not ready yet:');
+  expect(!/price|total|paid|cost|owes|kobo/.test(JSON.stringify(day1.collect)), 'no money on the rider’s list');
+  await toRider(o);
+  await fails(rpc(COUNTER, 'assign_rider', { p_order: o, p_rider: null }), 'order_on_delivery');
+  expect(!(await rpc(DRIVER, 'rider_day', {})).collect.some((d) => d.order_id === o), 'out with the rider, it leaves the list to collect');
+  await rpc(DRIVER, 'fail_drop', { p_key: k('fail'), p_order: o, p_reason: 'Customer asked for tomorrow', p_next_on: await day(1) });
+  eq((await rpc(COUNTER, 'orders_board', {})).orders.find((r) => r.order_id === o).delivery.assigned.name, 'Emeka', 'after a failed try it comes back to the same rider:');
+  await rpc(STORE, 'assign_rider', { p_order: o, p_rider: null });
+  eq((await rpc(COUNTER, 'orders_board', {})).orders.find((r) => r.order_id === o).delivery.assigned, null, 'and can be taken off them:');
+});
+
+await test('a rider starts and ends the day, but never ends it with goods out', async () => {
+  const since = await rpc(DRIVER, 'set_on_duty', { p_on: true });
+  expect(since, 'on duty from now');
+  eq(String(await rpc(DRIVER, 'set_on_duty', { p_on: true })), String(since), 'starting twice keeps the first time:');
+  eq((await rpc(COUNTER, 'orders_board', {})).riders.find((r) => r.id === DRIVER).on_duty, true, 'the board sees them on duty:');
+  const c = await product({ qty: 1 });
+  const o = await paidOrder(c, '08030000222');
+  await book(o);
+  await toRider(o);
+  await fails(rpc(DRIVER, 'set_on_duty', { p_on: false }), 'goods_still_out');
+  await rpc(DRIVER, 'confirm_drop', { p_key: k('drop'), p_order: o, p_code: (await track(o)).delivery.code });
+  // The scenes above left goods out with this rider; they come back to the shop at the end of the day.
+  for (const d of await rpc(DRIVER, 'my_drops', {})) await rpc(DRIVER, 'fail_drop', { p_key: k('fail'), p_order: d.order_id, p_reason: 'Back at the end of the day' });
+  eq(await rpc(DRIVER, 'set_on_duty', { p_on: false }), null, 'off duty once the goods are delivered:');
+  // The month-close scenes moved the shop's clock a month on; the rider's day counts by the real one.
+  const clock = (shift) => db.exec(`create or replace function shop_today() returns date language sql stable set search_path = public, pg_temp as $$ select ((now() at time zone 'Africa/Lagos') + interval '${shift}')::date $$`);
+  await clock('0 days');
+  try {
+    expect(N((await rpc(DRIVER, 'rider_day', {})).today.delivered) >= 1, 'the rider sees today’s deliveries');
+    expect(N((await rpc(DISPATCH, 'riders_board', {})).riders.find((r) => r.id === DRIVER).today.failed) >= 1, 'and the board sees today’s returns');
+  } finally { await clock('1 month'); }
+});
+
+await test('the customer rates a drop once, and a low rating or a complaint waits for the owner', async () => {
+  const o = await deliveredOrder('08030000223');
+  const token = await tokenOf(o);
+  const fb = (await track(o)).feedback;
+  eq(`${fb.can_rate} ${fb.can_report} ${fb.rating}`, 'true true null', 'a delivered order can be rated and reported:');
+  await fails(rpc(COUNTER, 'rate_delivery', { p_token: token, p_rating: 5 }), 'not_allowed');
+  await fails(rpc('anon', 'rate_delivery', { p_token: token, p_rating: 6 }), 'bad_choice');
+  await fails(rpc('anon', 'rate_delivery', { p_token: token, p_rating: 2, p_tags: arr('text', ['slow']) }), 'bad_choice');
+  await rpc('anon', 'rate_delivery', { p_token: token, p_rating: 2, p_tags: arr('text', ['late', 'no_call']), p_note: 'Came three hours after the time' });
+  await fails(rpc('anon', 'rate_delivery', { p_token: token, p_rating: 5 }), 'already_rated');
+  eq((await track(o)).feedback.rating, 2, 'the customer sees their rating:');
+  const key = k('report');
+  await rpc('anon', 'report_delivery_problem', { p_key: key, p_token: token, p_kind: 'asked_money', p_note: 'Asked for ₦1,000 for fuel' });
+  await rpc('anon', 'report_delivery_problem', { p_key: key, p_token: token, p_kind: 'asked_money', p_note: 'Asked for ₦1,000 for fuel' });
+  await fails(rpc('anon', 'report_delivery_problem', { p_key: k('report'), p_token: token, p_kind: 'other' }), 'note_required');
+  await fails(rpc('anon', 'report_delivery_problem', { p_key: k('report'), p_token: token, p_kind: 'stolen' }), 'bad_choice');
+  await rpc('anon', 'report_delivery_problem', { p_key: k('report'), p_token: token, p_kind: 'rude' });
+  await rpc('anon', 'report_delivery_problem', { p_key: k('report'), p_token: token, p_kind: 'damaged', p_note: 'Box was torn' });
+  await fails(rpc('anon', 'report_delivery_problem', { p_key: k('report'), p_token: token, p_kind: 'late' }), 'too_many_requests');
+  const pending = await paidOrder(await product({ qty: 1 }), '08030000224');
+  await book(pending);
+  await fails(rpc('anon', 'report_delivery_problem', { p_key: k('report'), p_token: await tokenOf(pending), p_kind: 'late' }), 'no_delivery_booked');
+  await fails(rpc('anon', 'rate_delivery', { p_token: await tokenOf(pending), p_rating: 4 }), 'not_delivered_yet');
+  const board = await rpc(DISPATCH, 'riders_board', {});
+  const emeka = board.riders.find((r) => r.id === DRIVER);
+  expect(N(emeka.open) >= 4, 'the low rating and three reports stay open on the rider');
+  expect(emeka.rating.count >= 1, 'the rating counts on the rider');
+  const money = board.feedback.find((f) => f.order_id === o && f.kind === 'asked_money');
+  eq(money.rider, 'Emeka', 'the complaint names the rider who had the goods:');
+  eq(board.feedback.filter((f) => f.order_id === o && f.kind === 'asked_money').length, 1, 'a retried report is one report:');
+  await fails(rpc(COUNTER, 'resolve_feedback', { p_id: money.id, p_note: 'Called him' }), 'not_allowed');
+  await fails(rpc(DISPATCH, 'resolve_feedback', { p_id: money.id, p_note: ' ' }), 'note_required');
+  await rpc(DISPATCH, 'resolve_feedback', { p_id: money.id, p_note: 'Called Emeka; refunded the customer ₦1,000 and warned him' });
+  await fails(rpc(OWNER, 'resolve_feedback', { p_id: money.id, p_note: 'Again' }), 'already_resolved');
+  const closed = (await rpc(DISPATCH, 'riders_board', {})).feedback.find((f) => f.id === money.id);
+  eq(closed.resolved_by, 'Dele', 'who closed it:');
+  expect(/refunded/.test(closed.resolution), 'and what was done');
+  await fails(q('update delivery_feedback set resolution = null where id = $1', [money.id]), 'check constraint');
+});
+
+await test('staff log a complaint that came by phone, against the rider who tried', async () => {
+  const c = await product({ qty: 1 });
+  const o = await paidOrder(c, '08030000225');
+  await book(o);
+  await toRider(o);
+  await rpc(DRIVER, 'fail_drop', { p_key: k('fail'), p_order: o, p_reason: 'Could not find the house' });
+  await fails(rpc(COUNTER, 'log_rider_complaint', { p_key: k('cmp'), p_order: o, p_kind: 'no_call', p_note: '' }), 'note_required');
+  await rpc(COUNTER, 'log_rider_complaint', { p_key: k('cmp'), p_order: o, p_kind: 'no_call', p_note: 'Customer says he never called before coming' });
+  const f = (await rpc(DISPATCH, 'riders_board', {})).feedback.find((x) => x.order_id === o);
+  eq(`${f.source} ${f.rider} ${f.logged_by}`, 'staff Emeka Ada', 'logged by the counter, on the rider who tried:');
+});
+
+await test('sign-in links work once, run out, and only the newest one works', async () => {
+  await fails(rpc(OWNER, 'add_staff', { p_name: 'Tunde', p_role: 'driver', p_email: 'tunde@example.com' }), 'phone_required');
+  await fails(rpc(OWNER, 'add_staff', { p_name: 'Tunde', p_role: 'driver', p_email: 'tunde', p_phone: '08030000226' }), 'bad_email');
+  await fails(rpc(OWNER, 'add_staff', { p_name: ' ', p_role: 'counter', p_email: 'tunde@example.com' }), 'name_required');
+  await fails(rpc(OWNER, 'add_staff', { p_name: 'Tunde', p_role: 'driver', p_email: 'tunde@example.com', p_phone: '12' }), 'bad_phone');
+  await fails(rpc(OWNER, 'add_staff', { p_name: 'Tunde', p_role: 'driver', p_email: 'tunde@example.com', p_phone: '08030000226', p_vehicle: 'jet' }), 'bad_choice');
+  const first = await rpc(OWNER, 'new_sign_in_link', { p_staff: DRIVER });
+  const second = await rpc(OWNER, 'new_sign_in_link', { p_staff: DRIVER });
+  await fails(rpc('anon', 'join_preview', { p_code: first.code }), 'link_expired');
+  await fails(rpc('anon', 'claim_join', { p_code: first.code, p_password: 'a long enough password' }), 'link_expired');
+  await fails(rpc('anon', 'claim_join', { p_code: second.code, p_password: 'short' }), 'bad_password');
+  await fails(rpc('anon', 'claim_join', { p_code: randomUUID(), p_password: 'a long enough password' }), 'link_expired');
+  await q(`update staff_links set expires_at = now() - interval '1 minute' where code = $1`, [second.code]);
+  await fails(rpc('anon', 'claim_join', { p_code: second.code, p_password: 'a long enough password' }), 'link_expired');
+  await fails(rpc(OWNER, 'new_sign_in_link', { p_staff: EXSTAFF }), 'no_such_staff');
+  expect((await rpc(DISPATCH, 'riders_board', {})).riders.find((r) => r.id === DRIVER), 'the rider is on the board');
+  await rpc(OWNER, 'save_staff_details', { p_staff: DRIVER, p_phone: '0803 000 0227', p_vehicle: 'motorbike', p_plate: 'lnd 123 xy' });
+  const me = (await rpc(DISPATCH, 'riders_board', {})).riders.find((r) => r.id === DRIVER);
+  eq(`${me.phone} ${me.vehicle} ${me.plate}`, '2348030000227 motorbike LND 123 XY', 'the owner keeps the rider’s phone, ride and plate:');
 });
 
 await test('notes and follow-ups sit on the customer, and what is due shows first', async () => {

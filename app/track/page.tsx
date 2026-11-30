@@ -11,6 +11,7 @@ import { formatNaira } from '@/lib/money';
 import { ago, dayWords, errorOf, timeWords, type Stage } from '@/lib/orders';
 import { Spinner, Tick } from '@/components/kit/feel';
 import { Mark } from '@/components/staff-nav';
+import { complaintWords } from '@/components/stars';
 import type { MapPoint } from '@/components/shop-map';
 
 const ShopMap = dynamic(() => import('@/components/shop-map'), { ssr: false, loading: () => <div className="shop-map" style={{ height: 280 }} /> });
@@ -22,6 +23,7 @@ type Track = {
   delivery: null | { status: 'booked' | 'out' | 'delivered'; address: string; landmark: string | null; lat: number | null; lng: number | null; scheduled_on: string; time_of_day: string | null;
     tries: number; rider: string | null; rider_lat: number | null; rider_lng: number | null; rider_seen_at: string | null; code: string | null };
   events: { kind: string; at: string; note: string | null }[];
+  feedback: null | { rating: number | null; can_rate: boolean; can_report: boolean; reports: number };
   shop: { name: string | null; phone: string | null };
 };
 
@@ -137,6 +139,7 @@ export default function TrackPage() {
             <h2 id="code" style={{ margin: 0, fontSize: 15, fontWeight: 650 }}>Your delivery code</h2>
             <p className="code-digits" style={{ margin: '6px 0 4px' }} aria-label={d.code.split('').join(' ')}>{d.code}</p>
             <p style={{ margin: 0, fontSize: 14, lineHeight: 1.5, color: '#434E5A' }}>Read it to the rider once you have the goods and have checked them. Nobody from the shop will ask for it on the phone.</p>
+            <p style={{ margin: '8px 0 0', padding: '8px 12px', borderRadius: 10, background: '#FFFFFF', fontSize: 14, lineHeight: 1.45, color: '#2A3441' }}><strong>The rider never collects money.</strong> Everything is settled with the shop before the goods leave. If anyone asks you to pay, don’t: tell us below.</p>
           </section>
         ) : null}
 
@@ -170,6 +173,8 @@ export default function TrackPage() {
           </section>
         ) : null}
 
+        {t.feedback && token ? <Say db={db} token={token} f={t.feedback} rider={d?.rider ?? null} onSent={() => void load(token)} /> : null}
+
         <section aria-labelledby="what" className="card rise" style={{ marginTop: 12, padding: 18 }}>
           <h2 id="what" style={{ margin: 0, fontSize: 15, fontWeight: 650 }}>What you ordered</h2>
           <ul style={{ listStyle: 'none', margin: '6px 0 0', padding: 0 }}>
@@ -184,5 +189,105 @@ export default function TrackPage() {
         <p style={{ margin: '18px 4px 0', fontSize: 12.5, lineHeight: 1.5, color: '#6B7682' }}>This page is private to you. Anyone with the link can see it, so share it only with the person receiving the goods.</p>
       </div>
     </main>
+  );
+}
+
+const good = ['on_time', 'polite', 'careful', 'called_ahead'];
+const bad = ['late', 'rude', 'asked_money', 'damaged', 'no_call'];
+const problems = ['late', 'rude', 'asked_money', 'damaged', 'no_call', 'never_came', 'other'];
+
+// The customer's say: stars and a quick reason once the goods arrive, and a problem report from
+// the moment a rider has them. Both reach the shop's Riders screen, where someone has to answer.
+function Say({ db, token, f, rider, onSent }: { db: ReturnType<typeof browserDb>; token: string; f: NonNullable<Track['feedback']>; rider: string | null; onSent: () => void }) {
+  const [stars, setStars] = useState(0);
+  const [tags, setTags] = useState<string[]>([]);
+  const [note, setNote] = useState('');
+  const [kind, setKind] = useState('');
+  const [reportNote, setReportNote] = useState('');
+  const [reporting, setReporting] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const key = useRef<string | null>(null);
+  const reasons = stars >= 4 ? good : bad;
+  const toggle = (t: string) => setTags((x) => (x.includes(t) ? x.filter((y) => y !== t) : [...x, t]));
+
+  const rate = async () => {
+    if (busy || !stars) return;
+    setBusy(true);
+    setProblem(null);
+    const { error } = await db.rpc('rate_delivery', { p_token: token, p_rating: stars, p_tags: tags.filter((t) => reasons.includes(t)), p_note: note.trim() || null });
+    setBusy(false);
+    if (error && !error.message.startsWith('already_rated')) { setProblem(errorOf(error.message)); return; }
+    setSaid(stars <= 2 ? 'Thank you, and sorry it went this way. The shop will look into it.' : 'Thank you. It helps the shop and the rider.');
+    onSent();
+  };
+  const report = async () => {
+    if (busy || !kind || (kind === 'other' && reportNote.trim().length < 5)) return;
+    setBusy(true);
+    setProblem(null);
+    key.current ??= crypto.randomUUID();
+    const { error } = await db.rpc('report_delivery_problem', { p_key: key.current, p_token: token, p_kind: kind, p_note: reportNote.trim() || null });
+    setBusy(false);
+    if (error) { setProblem(errorOf(error.message)); return; }
+    key.current = null;
+    setReporting(false);
+    setKind('');
+    setReportNote('');
+    setSaid('Thank you for telling us. The shop will look at it and call you.');
+    onSent();
+  };
+
+  const canReport = f.can_report && f.reports < 3;
+  if (!f.can_rate && f.rating === null && !canReport && !said) return null;
+  const box = { width: '100%', boxSizing: 'border-box', marginTop: 10, padding: '10px 14px', border: '1px solid rgba(16,24,34,.16)', borderRadius: 12, font: '400 15px var(--sans)', resize: 'vertical' } as const;
+  return (
+    <section aria-labelledby="say" className="card rise" style={{ marginTop: 12, padding: 18 }}>
+      <h2 id="say" style={{ margin: 0, fontSize: 15, fontWeight: 650 }}>{f.can_rate && f.rating === null ? 'How was the delivery?' : 'Your delivery'}</h2>
+      {said ? <p role="status" style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '8px 0 0', fontSize: 14.5, color: '#0A6E4B' }}><Tick size={16} stroke="#0D9465" />{said}</p> : null}
+      {f.rating !== null ? (
+        <p style={{ margin: '6px 0 0', fontSize: 14.5, color: '#434E5A' }}>You gave it {f.rating} out of 5. Thank you.</p>
+      ) : f.can_rate ? (
+        <div style={{ marginTop: 8 }}>
+          <div role="radiogroup" aria-label="Stars" style={{ display: 'flex', gap: 4 }}>
+            {[1, 2, 3, 4, 5].map((n) => (
+              <button key={n} type="button" role="radio" aria-checked={stars === n} aria-label={`${n} ${n === 1 ? 'star' : 'stars'}`} onClick={() => { setStars(n); setTags([]); }} className="press"
+                style={{ display: 'grid', placeItems: 'center', width: 48, height: 48, padding: 0, border: 0, borderRadius: 12, background: 'transparent', cursor: 'pointer' }}>
+                <svg aria-hidden="true" viewBox="0 0 24 24" width="34" height="34"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8Z" fill={n <= stars ? '#F5A524' : '#E3E7EC'} /></svg>
+              </button>
+            ))}
+          </div>
+          {stars ? (
+            <div className="rise" style={{ marginTop: 8 }}>
+              <p style={{ margin: '0 0 8px', fontSize: 14, color: '#434E5A' }}>{stars >= 4 ? 'What went well?' : 'What went wrong?'} <span style={{ color: '#6B7682' }}>Pick any.</span></p>
+              <div className="chip-row">
+                {reasons.map((r) => <button key={r} type="button" aria-pressed={tags.includes(r)} onClick={() => toggle(r)} className="press chip">{complaintWords[r]}</button>)}
+              </div>
+              <label htmlFor="rate-note" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>Anything else</label>
+              <textarea id="rate-note" value={note} onChange={(e) => setNote(e.target.value.slice(0, 500))} rows={2} placeholder={`Anything else about ${rider ?? 'the rider'} or the goods? (optional)`} style={box} />
+              <button type="button" onClick={() => void rate()} disabled={busy} className="press" style={{ ...solid, marginTop: 10, width: '100%' }}>{busy ? <Spinner size={18} /> : 'Send'}</button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {canReport && !reporting ? (
+        <button type="button" onClick={() => { setReporting(true); setSaid(null); }} style={{ marginTop: 12, padding: 0, border: 0, background: 'none', color: '#92400E', font: '600 14px var(--sans)', cursor: 'pointer' }}>Report a problem with the delivery</button>
+      ) : null}
+      {reporting ? (
+        <div className="rise" style={{ marginTop: 12, padding: 14, borderRadius: 14, background: '#FFF9EB' }}>
+          <p style={{ margin: '0 0 8px', fontSize: 14.5, fontWeight: 600 }}>What happened?</p>
+          <div role="radiogroup" aria-label="What happened" className="chip-row">
+            {problems.map((k) => <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => setKind(k)} className="press chip">{complaintWords[k]}</button>)}
+          </div>
+          <label htmlFor="report-note" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>Tell us more</label>
+          <textarea id="report-note" value={reportNote} onChange={(e) => setReportNote(e.target.value.slice(0, 500))} rows={2} placeholder={kind === 'other' ? 'Tell us what happened' : 'Tell us more (optional)'} style={box} />
+          <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+            <button type="button" onClick={() => void report()} disabled={busy || !kind || (kind === 'other' && reportNote.trim().length < 5)} className="press" style={{ ...solid, flex: 1, background: '#92400E', boxShadow: 'none', opacity: kind ? 1 : 0.6 }}>{busy ? <Spinner size={18} /> : 'Send to the shop'}</button>
+            <button type="button" onClick={() => setReporting(false)} className="press" style={ghost}>Back</button>
+          </div>
+        </div>
+      ) : null}
+      {problem ? <p role="alert" style={{ margin: '10px 0 0', padding: '10px 14px', borderRadius: 12, background: '#FDF3E7', color: '#92400E', fontSize: 14.5 }}>{problem}</p> : null}
+    </section>
   );
 }
